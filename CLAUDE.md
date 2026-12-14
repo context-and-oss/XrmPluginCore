@@ -500,22 +500,18 @@ Plugins are deployed to Dynamics 365 as ILMerged assemblies containing all depen
 
 Registration is automated using XrmSync (https://github.com/context-and-oss/XrmSync), which reads the IPluginDefinition and ICustomApiDefinition interfaces.
 
-## Versioning
+## Versioning and releases
 
-Local builds and CI previews derive their versions from the changelogs:
-- `XrmPluginCore/CHANGELOG.md` for the main library and source generator (both use the same version)
-- `XrmPluginCore.Abstractions/CHANGELOG.md` for abstractions
-
-`Directory.Build.targets` derives each project's `<Version>` from the latest `### v...` entry in the relevant CHANGELOG.md at build time — no script or CI step required. Core and the source generator share `XrmPluginCore/CHANGELOG.md`; Abstractions overrides `ChangelogPath` in its .csproj to use its own changelog. An explicit `-p:Version=...` still overrides the derived value.
-
-Published versions come from Git tags, not the changelogs:
+FlightControl uses the version and release notes from each new annotated tag on `main`. The two stable-only streams are:
 
 - `core-vX.Y.Z` releases `XrmPluginCore` at `X.Y.Z`, including the bundled source generator at the same version.
 - `abstractions-vX.Y.Z` releases only `XrmPluginCore.Abstractions` at `X.Y.Z`.
 
-Create the appropriate tag on the commit to release and publish the tag to GitHub. The release workflow runs the solution tests, publishes only the selected package to NuGet, then creates a GitHub release with `gh` and attaches the NuGet and symbol packages. Use a new version for each release. If Core needs a new Abstractions version, release Abstractions first and make sure its top changelog entry in the Core release commit matches that published version: Core uses that entry for its NuGet dependency, not the Core tag.
+Use a fresh version and write the release notes as Markdown in a file. Create an annotated tag on the exact commit to release, for example `git tag -a core-v1.5.1 --cleanup=verbatim -F release-notes.md <commit>`, then push that tag. Do not reuse or move a release tag. The workflow rejects lightweight tags, blank annotations, and prerelease versions. It tests the tagged code, publishes the selected package to NuGet.org with NuGet release notes and a `RELEASE-NOTES.md` file from the annotation, then creates one GitHub Release with the annotation as its body and the `.nupkg` and `.snupkg` attached. FlightControl handles documentation after publication.
 
-The pending (not-yet-released) entry is marked `### vX.Y.Z - Unreleased` instead of a date. Only the version number is parsed (the ` - Unreleased`/date suffix is ignored), so this doesn't affect the derived `<Version>`. Add new changes to that existing `- Unreleased` entry rather than creating a new heading; when the version is released, replace `Unreleased` with the release date.
+Core's NuGet dependency on Abstractions stays independent of the Core version. If Core needs a newer Abstractions API, release Abstractions first, then update the Core build's Abstractions dependency minimum in `Directory.Build.targets` to that published version.
+
+Untagged builds use `1.0.0-local` for the libraries and generator by default; pass `-p:Version=...` for a custom local preview. The [Core](docs/archive/changelogs/XrmPluginCore/CHANGELOG.md) and [Abstractions](docs/archive/changelogs/XrmPluginCore.Abstractions/CHANGELOG.md) changelogs are historical archives and are not used for versioning.
 
 Analyzer rules are tracked separately in `XrmPluginCore.SourceGenerator/AnalyzerReleases.Unshipped.md`; new rules go there and are moved to `AnalyzerReleases.Shipped.md` (under a `## Release X.Y.Z` heading) when that version is released.
 
@@ -525,18 +521,13 @@ When developing or debugging the source generator, use the following workflow to
 
 ### Development Loop
 
-1. **Update CHANGELOG version** - Add a preview version to:
-   - `XrmPluginCore/CHANGELOG.md`
-
-   Example: `### v1.2.3-preview.1 - 28 November 2025`
-
-2. **Pack the local NuGet package**:
-   ```bash
-   ./scripts/Pack-Local.ps1
+1. **Pack a local NuGet preview** from PowerShell:
+   ```powershell
+   ./scripts/Pack-Local.ps1 -Version 1.2.3-preview.1
    ```
-   This builds Release configuration and creates packages in `XrmPluginCore/bin/Release/`.
+   This builds and packs the solution in Release configuration and creates packages in the package projects' `bin/Release/` directories.
 
-3. **Configure local NuGet source** in the test project's solution (e.g., XrmSync):
+2. **Configure local NuGet source** in the test project's solution (e.g., XrmSync):
 
    Create or update `NuGet.Config` at the solution root:
    ```xml
@@ -545,17 +536,18 @@ When developing or debugging the source generator, use the following workflow to
      <packageSources>
        <!-- Replace with the absolute path to your local XrmPluginCore repository -->
        <add key="Local-XrmPluginCore" value="C:\path\to\XrmPluginCore\XrmPluginCore\bin\Release" />
+       <add key="Local-XrmPluginCore.Abstractions" value="C:\path\to\XrmPluginCore\XrmPluginCore.Abstractions\bin\Release" />
        <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
      </packageSources>
    </configuration>
    ```
 
-4. **Update project reference** to the preview version in the test project's .csproj:
+3. **Update project reference** to the preview version in the test project's .csproj:
    ```xml
    <PackageReference Include="XrmPluginCore" Version="1.2.3-preview.1" />
    ```
 
-5. **Restore and build**:
+4. **Restore and build**:
    ```bash
    dotnet restore --force && dotnet build
    ```

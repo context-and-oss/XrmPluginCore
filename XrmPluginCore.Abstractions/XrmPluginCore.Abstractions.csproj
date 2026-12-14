@@ -7,7 +7,5 @@
     <PackageTags>xrm,crm,dataverse,daxif,delegate,context&amp;,contextand,xrmmockup</PackageTags>
     <RootNamespace>XrmPluginCore</RootNamespace>
 		<IsPackable>true</IsPackable>
-    <!-- Abstractions versions independently of the main library -->
-    <ChangelogPath>$(MSBuildProjectDirectory)\CHANGELOG.md</ChangelogPath>
   </PropertyGroup>
 </Project>

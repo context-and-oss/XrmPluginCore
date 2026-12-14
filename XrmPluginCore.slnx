@@ -18,7 +18,7 @@
   </Folder>
   <Folder Name="/Solution Files/Scripts/">
     <File Path="scripts/Pack-Local.ps1" />
-    <File Path="scripts/Set-VersionFromChangelog.ps1" />
+    <File Path="scripts/Test-ReleaseWorkflow.ps1" />
   </Folder>
   <Project Path="XrmPluginCore.Abstractions/XrmPluginCore.Abstractions.csproj" />
   <Project Path="XrmPluginCore.SourceGenerator.Tests/XrmPluginCore.SourceGenerator.Tests.csproj" />

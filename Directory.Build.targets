@@ -1,27 +1,27 @@
 <Project>
-  <!-- Derive <Version> from the relevant CHANGELOG.md (keepachangelog format:
-       lines like "### v1.4.1 - 01 July 2026"). The main library and the source
-       generator are released in lockstep, so both share XrmPluginCore/CHANGELOG.md;
-       Abstractions versions independently and overrides ChangelogPath to its own.
-
-       This lives in .targets (not .props) so a csproj-level ChangelogPath override
-       (and IsPackable) is already evaluated. Release builds override this default
-       for only the tagged package (including the bundled generator for Core), so a
-       Core release retains the independently versioned Abstractions dependency.
-       An explicit command-line -p:Version=... is global and still takes precedence. -->
+  <!-- CI passes the version parsed from the release tag to the selected stream only.
+       The Core library and its bundled source generator version together. An explicit
+       command-line -p:Version=... still takes precedence for local builds. -->
   <PropertyGroup Condition="!$(MSBuildProjectName.EndsWith('.Tests'))">
-    <ChangelogPath Condition="'$(ChangelogPath)' == ''">$(MSBuildThisFileDirectory)XrmPluginCore\CHANGELOG.md</ChangelogPath>
-    <_ChangelogVersionLine Condition="Exists('$(ChangelogPath)')">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(ChangelogPath)')), '(?m)^### v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9\-\.]+)?'))</_ChangelogVersionLine>
-    <!-- Strip the leading "### v" (5 chars) to leave just the version -->
-    <Version Condition="'$(_ChangelogVersionLine)' != ''">$(_ChangelogVersionLine.Substring(5))</Version>
-    <!-- Fallback when no changelog entry is found (e.g. a missing changelog) -->
-    <Version Condition="'$(_ChangelogVersionLine)' == ''">1.0.0-local</Version>
-    <_VersionSource>$(ChangelogPath)</_VersionSource>
+    <Version>1.0.0-local</Version>
     <_ReleaseVersion Condition="'$(MSBuildProjectName)' == 'XrmPluginCore' Or '$(MSBuildProjectName)' == 'XrmPluginCore.SourceGenerator'">$(ReleaseCoreVersion)</_ReleaseVersion>
     <_ReleaseVersion Condition="'$(MSBuildProjectName)' == 'XrmPluginCore.Abstractions'">$(ReleaseAbstractionsVersion)</_ReleaseVersion>
     <Version Condition="'$(_ReleaseVersion)' != ''">$(_ReleaseVersion)</Version>
-    <_VersionSource Condition="'$(_ReleaseVersion)' != ''">release tag</_VersionSource>
+
+    <!-- Pack reads the dependency version from the referenced project. For Core releases,
+         keep it at the supported public Abstractions minimum, not the Core or local version.
+         This is a dependency pin, not a version source for publishing Abstractions. -->
+    <Version Condition="'$(MSBuildProjectName)' == 'XrmPluginCore.Abstractions' And '$(ReleaseCoreVersion)' != '' And '$(ReleaseAbstractionsVersion)' == ''">1.1.0</Version>
   </PropertyGroup>
+
+  <!-- Read the validated tag annotation only when the release pack step supplies it.
+       Keep Markdown as file data rather than passing it through the shell or command line. -->
+  <PropertyGroup Condition="'$(IsPackable)' != 'false' And '$(ReleaseNotesFile)' != ''">
+    <PackageReleaseNotes>$([System.IO.File]::ReadAllText('$(ReleaseNotesFile)'))</PackageReleaseNotes>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(IsPackable)' != 'false' And '$(ReleaseNotesFile)' != ''">
+    <None Include="$(ReleaseNotesFile)" Pack="true" PackagePath="RELEASE-NOTES.md" Visible="false" />
+  </ItemGroup>
 
   <!-- Package metadata shared by all packable projects. -->
   <!-- This is in .targets (not .props) because it must evaluate AFTER project files set IsPackable=true -->
@@ -31,6 +31,7 @@
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <DebugType>portable</DebugType>
     <PackageLicenseFile>LICENSE</PackageLicenseFile>
     <PackageIcon>contextand.png</PackageIcon>
     <PackageReadmeFile>README.md</PackageReadmeFile>
@@ -49,7 +50,7 @@
        rather than repeating for the cross-targeting outer build. -->
   <Target Name="ReportProjectVersion"
           BeforeTargets="Build"
-          Condition="('$(IsPackable)' != 'false' Or '$(IsRoslynComponent)' == 'true') And '$(TargetFramework)' != '' And '$(ChangelogPath)' != ''">
-    <Message Importance="high" Text="$(MSBuildProjectName) ($(TargetFramework)) version: $(Version) (from $(_VersionSource))" />
+          Condition="('$(IsPackable)' != 'false' Or '$(IsRoslynComponent)' == 'true') And '$(TargetFramework)' != ''">
+    <Message Importance="high" Text="$(MSBuildProjectName) ($(TargetFramework)) version: $(Version)" />
   </Target>
 </Project>

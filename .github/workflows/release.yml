@@ -3,14 +3,19 @@ name: Release
 on:
   push:
     tags:
-      - 'core-v*.*.*'
-      - 'abstractions-v*.*.*'
+      - 'core-v*'
+      - 'abstractions-v*'
+
+permissions:
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   release:
+    if: github.event.created && !github.event.deleted
     runs-on: windows-latest
     permissions:
       contents: write     # Create the GitHub release and upload its assets
@@ -19,23 +24,58 @@ jobs:
       run:
         shell: bash
     steps:
-      - name: 🏷️ Select package and version from tag
-        env:
-          TAG: ${{ github.ref_name }}
+      - name: 🚚 Checkout tagged code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate release tag and extract notes
         run: |
-          if [[ ! "$TAG" =~ ^(core|abstractions)-v((0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$ ]]; then
+          case "$GITHUB_REF_NAME" in
+            core-v*)
+              version=${GITHUB_REF_NAME#core-v}
+              package=XrmPluginCore
+              version_property=ReleaseCoreVersion
+              ;;
+            abstractions-v*)
+              version=${GITHUB_REF_NAME#abstractions-v}
+              package=XrmPluginCore.Abstractions
+              version_property=ReleaseAbstractionsVersion
+              ;;
+            *) echo 'Unknown release stream.' >&2; exit 1 ;;
+          esac
+          number='(0|[1-9][0-9]*)'
+          if [[ ! "$version" =~ ^$number\.$number\.$number$ ]]; then
             echo "::error::Expected a release tag of the form core-vX.Y.Z or abstractions-vX.Y.Z."
             exit 1
           fi
 
-          kind=${BASH_REMATCH[1]}
-          version=${BASH_REMATCH[2]}
-          if [[ "$kind" == core ]]; then
-            package=XrmPluginCore
-            version_property=ReleaseCoreVersion
-          else
-            package=XrmPluginCore.Abstractions
-            version_property=ReleaseAbstractionsVersion
+          if [[ $(git cat-file -t "$GITHUB_REF") != tag ]]; then
+            echo '::error::Expected an annotated release tag.'
+            exit 1
+          fi
+          tag_object=$(git rev-parse --verify "$GITHUB_REF")
+          commit=$(git rev-parse --verify "${tag_object}^{commit}")
+          if [[ "$GITHUB_SHA" != "$commit" && "$GITHUB_SHA" != "$tag_object" ]] ||
+             [[ "$commit" != "$(git rev-parse HEAD)" ]]; then
+            echo '::error::The checked-out commit does not match the tag push event.'
+            exit 1
+          fi
+
+          # Preserve Markdown verbatim, excluding tag headers and any Git signature.
+          notes="$RUNNER_TEMP/flightcontrol-release-notes.md"
+          signature_bytes=$(git for-each-ref --format='%(contents:signature)' "$GITHUB_REF" | wc -c)
+          signature_bytes=$((signature_bytes - 1)) # Exclude the ref formatter's newline.
+          git cat-file tag "$tag_object" | sed '1,/^$/d' > "$notes"
+          if (( signature_bytes > 0 )); then
+            head -c "-$signature_bytes" "$notes" > "$notes.unsigned"
+            mv "$notes.unsigned" "$notes"
+          fi
+          if ! grep -q '[^[:space:]]' "$notes"; then
+            echo '::error::The annotated tag has no release notes.'
+            exit 1
           fi
 
           {
@@ -46,10 +86,15 @@ jobs:
             echo "SYMBOL_PACKAGE=./nupkg/$package.$version.snupkg"
           } >> "$GITHUB_ENV"
 
-      - name: 🚚 Checkout tagged code
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
+      - name: Reject an existing GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          existing_tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
+          if grep -Fxq -- "$GITHUB_REF_NAME" <<< "$existing_tags"; then
+            echo '::error::A GitHub release for this tag already exists.'
+            exit 1
+          fi
 
       - name: 🛠️ Setup .NET
         uses: actions/setup-dotnet@v5
@@ -67,6 +112,11 @@ jobs:
 
       - name: 📦 Pack selected package
         run: |
+          export ReleaseNotesFile="$RUNNER_TEMP/flightcontrol-release-notes.md"
+          if [[ ! -s "$ReleaseNotesFile" ]]; then
+            echo "::error::Missing validated release notes for the NuGet package."
+            exit 1
+          fi
           dotnet pack "$RELEASE_PACKAGE/$RELEASE_PACKAGE.csproj" --configuration Release --no-build --output ./nupkg
           for artifact in "$NUGET_PACKAGE" "$SYMBOL_PACKAGE"; do
             if [[ ! -f "$artifact" ]]; then
@@ -97,7 +147,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
         run: |
-          gh release create "$TAG" "$NUGET_PACKAGE" "$SYMBOL_PACKAGE" \
-            --verify-tag --title "$RELEASE_PACKAGE $RELEASE_VERSION" --generate-notes
+          flags=()
+          if [[ "$RELEASE_PACKAGE" == XrmPluginCore.Abstractions ]]; then
+            flags+=(--latest=false)
+          fi
+          gh release create "$GITHUB_REF_NAME" "$NUGET_PACKAGE" "$SYMBOL_PACKAGE" \
+            --verify-tag --title "$RELEASE_PACKAGE $RELEASE_VERSION" \
+            --notes-file "$RUNNER_TEMP/flightcontrol-release-notes.md" "${flags[@]}"

@@ -7,8 +7,9 @@
     <RepositoryUrl>https://github.com/context-and-oss/XrmPluginCore</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
 
-    <!-- The .NET SDK provides GitHub Source Link. Normalize source paths only in CI
-         so local builds retain paths for local debugging. -->
+    <!-- Use the SDK's GitHub Source Link provider. Embed compiled files that are not
+         tracked by Git (such as generated assembly info). Normalize paths only in CI. -->
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
     <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
 
     <!-- Consistent language version (C# 14) -->

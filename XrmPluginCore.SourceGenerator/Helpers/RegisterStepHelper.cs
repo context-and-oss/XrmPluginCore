@@ -206,21 +206,50 @@ internal static class RegisterStepHelper
 			return literal.Token.ValueText;
 		}
 
-		// Handle lambda: service => service.HandleUpdate
-		if (expression is SimpleLambdaExpressionSyntax simpleLambda)
+		return expression is LambdaExpressionSyntax { Body: MemberAccessExpressionSyntax }
+			? GetActionMethodName(expression) : null;
+	}
+
+	/// <summary>
+	/// Extracts the handler method name from an action lambda such as <c>s =&gt; s.Handle()</c> or
+	/// <c>s =&gt; s.Handle</c>, but only when the member is accessed directly on the lambda parameter.
+	/// Returns null for statement blocks, more complex expressions, or calls whose receiver is not the
+	/// lambda parameter (e.g. <c>s =&gt; Other.Handle()</c> or <c>s =&gt; s.Foo.Handle()</c>), so the
+	/// code fix never offers a misleading <c>nameof(TService.X)</c> for a method that isn't on TService.
+	/// </summary>
+	public static string GetActionMethodName(ExpressionSyntax actionArgument)
+	{
+		string parameterName;
+		ExpressionSyntax body;
+		switch (actionArgument)
 		{
-			if (simpleLambda.Body is MemberAccessExpressionSyntax memberAccess)
-			{
-				return memberAccess.Name.Identifier.Text;
-			}
+			case SimpleLambdaExpressionSyntax simpleLambda:
+				parameterName = simpleLambda.Parameter.Identifier.Text;
+				body = simpleLambda.Body as ExpressionSyntax;
+				break;
+			case ParenthesizedLambdaExpressionSyntax parenLambda when parenLambda.ParameterList.Parameters.Count == 1:
+				parameterName = parenLambda.ParameterList.Parameters[0].Identifier.Text;
+				body = parenLambda.Body as ExpressionSyntax;
+				break;
+			default:
+				return null;
 		}
 
-		if (expression is ParenthesizedLambdaExpressionSyntax parenLambda)
+		// Unwrap an invocation body (s => s.Handle()) to its member access; a bare member access body
+		// (s => s.Handle, a method group) is used directly.
+		var memberAccess = body switch
 		{
-			if (parenLambda.Body is MemberAccessExpressionSyntax memberAccess)
-			{
-				return memberAccess.Name.Identifier.Text;
-			}
+			InvocationExpressionSyntax invocation => invocation.Expression as MemberAccessExpressionSyntax,
+			MemberAccessExpressionSyntax bareMember => bareMember,
+			_ => null,
+		};
+
+		// Only accept when the receiver is exactly the lambda parameter (s.Handle), not a different
+		// target (Other.Handle) or a nested access (s.Foo.Handle).
+		if (memberAccess?.Expression is IdentifierNameSyntax receiver &&
+			receiver.Identifier.Text == parameterName)
+		{
+			return memberAccess.Name.Identifier.Text;
 		}
 
 		return null;

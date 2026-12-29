@@ -156,6 +156,15 @@ public static class DiagnosticDescriptors
 		isEnabledByDefault: true,
 		helpLinkUri: $"{HelpLinkBaseUri}/XPC4006.md");
 
+	public static readonly DiagnosticDescriptor InvalidHandlerSelector = new(
+		id: "XPC4007",
+		title: "Registration handler selector must reference a service method directly",
+		messageFormat: "Select a handler directly on the service parameter, for example 's => s.Handle' without parentheses",
+		category: Category,
+		defaultSeverity: DiagnosticSeverity.Error,
+		isEnabledByDefault: true,
+		helpLinkUri: $"{HelpLinkBaseUri}/XPC4007.md");
+
 	public static readonly DiagnosticDescriptor SymbolResolutionFailed = new(
 		id: "XPC5001",
 		title: "Failed to resolve symbol",

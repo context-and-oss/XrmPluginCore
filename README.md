@@ -109,7 +109,7 @@ namespace MyPlugin {
             RegisterStep<Account, IAccountService>(
 				EventOperation.Update,
 				ExecutionStage.PostOperation,
-				nameof(IAccountService.Process))
+				s => s.Process)
                 .AddFilteredAttributes(x => x.Name, x => x.AccountNumber)
                 .WithPreImage(x => x.Name, x => x.Revenue);
                 // Source generator validates that Process accepts PreImage parameter
@@ -136,6 +136,8 @@ namespace MyPlugin {
 - **Null safety** - Proper handling of missing attributes
 - **No boilerplate** - The image types are generated in the plugin namespace
 
+Select the handler without parentheses (`s => s.Process`, C# 10 or later) to let the generated wrapper supply the registered images. This works with both `EventOperation` and custom message strings. `nameof(IAccountService.Process)` remains supported.
+
 #### Working with Both Images
 
 ```csharp
@@ -146,7 +148,7 @@ public class AccountUpdatePlugin : Plugin {
         RegisterStep<Account, IAccountService>(
 				EventOperation.Update,
 				ExecutionStage.PostOperation,
-				nameof(IAccountService.Process))
+				s => s.Process)
             .AddFilteredAttributes(x => x.Name, x => x.AccountNumber)
             .WithPreImage(x => x.Name, x => x.Revenue)
             .WithPostImage(x => x.Name, x => x.AccountNumber);
@@ -209,10 +211,11 @@ The source generator includes analyzers that help catch common issues at compile
 | [XPC4004](XrmPluginCore.SourceGenerator/rules/XPC4004.md) | Error | Custom API handler method not found |
 | [XPC4005](XrmPluginCore.SourceGenerator/rules/XPC4005.md) | Warning | Custom API handler signature does not match registered parameters |
 | [XPC4006](XrmPluginCore.SourceGenerator/rules/XPC4006.md) | Error | Custom API handler signature does not match registered parameters |
+| [XPC4007](XrmPluginCore.SourceGenerator/rules/XPC4007.md) | Error | Select a handler directly on the service parameter |
 
 ### Type-Safe Custom APIs
 
-The source generator also creates type-safe request/response classes for Custom APIs. Use the typed overload `RegisterAPI<TService>(name, handlerMethodName)` and declare the parameters with `AddRequestParameter`/`AddResponseProperty`. The generator emits a `{ApiName}Request` and `{ApiName}Response` class (named after the API, in your plugin's namespace) and wires up an `ActionWrapper` that reads `InputParameters` into the request and writes the returned response into `OutputParameters`.
+The source generator also creates type-safe request/response classes for Custom APIs. Use the typed overload `RegisterAPI<TService>(name, s => s.Handle)` and declare the parameters with `AddRequestParameter`/`AddResponseProperty`. The generator emits a `{ApiName}Request` and `{ApiName}Response` class (named after the API, in your plugin's namespace) and wires up an `ActionWrapper` that reads `InputParameters` into the request and writes the returned response into `OutputParameters`.
 
 #### Quick Start
 
@@ -221,7 +224,7 @@ public class SomeCustomApi : Plugin
 {
     public SomeCustomApi()
     {
-        RegisterAPI<CallbackService>(nameof(SomeCustomApi), nameof(CallbackService.SomeCustomApiMethod))
+        RegisterAPI<CallbackService>(nameof(SomeCustomApi), s => s.SomeCustomApiMethod)
             .AddRequestParameter("EntityLogicalName", CustomApiParameterType.String)
             .AddRequestParameter("EntityId", CustomApiParameterType.Guid)
             .AddResponseProperty("StatusCode", CustomApiParameterType.Integer)
@@ -242,6 +245,8 @@ public class CallbackService
     }
 }
 ```
+
+Select the method **without parentheses** (`s => s.Handle`, C# 10 or later). The generator calls it with the generated request when applicable. `s => s.Handle()` is an action and does not generate request or response types. The existing `nameof(CallbackService.Handle)` overload remains available, including when the compiler cannot infer a single delegate type for an overloaded method.
 
 The generated `Request` exposes a settable property per request parameter; the `Response` exposes a settable property per response property plus an all-args constructor, so it can be built with `new SomeCustomApiResponse(200, "")` or an object initializer.
 

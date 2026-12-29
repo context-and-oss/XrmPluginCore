@@ -11,6 +11,21 @@ public partial class WrapperClassGenerationTests
 {
 	private const string ContextNamespace = "XrmPluginCore.Tests.Context.BusinessDomain";
 
+	[Theory]
+	[InlineData("EventOperation.Update")]
+	[InlineData("\"Update\"")]
+	public void Should_Compile_Reordered_Step_Selector_With_Generated_Image(string operation)
+	{
+		var source = TestFixtures.GetCompleteSource(TestFixtures.GetPluginWithPreImage())
+			.Replace("EventOperation.Update, ExecutionStage.PostOperation,", "handlerSelector: (s) => s.HandleAccountUpdate,")
+			.Replace("nameof(ITestService.HandleAccountUpdate)",
+				$"executionStage: ExecutionStage.PostOperation, eventOperation: {operation}");
+
+		var result = GeneratorTestHelper.RunGeneratorAndCompile(source);
+		result.Success.Should().BeTrue(string.Join("; ", result.Errors ?? []));
+		result.GeneratorResult.GeneratedTrees.Single().ToString().Should().Contain(".HandleAccountUpdate(");
+	}
+
 	[Fact]
 	public void Should_Compile_Steps_Whose_Concatenated_Names_Would_Collide()
 	{

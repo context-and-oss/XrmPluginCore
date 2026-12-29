@@ -63,7 +63,7 @@ public class PreferTypedCustomApiHandlerAnalyzer : DiagnosticAnalyzer
 		var properties = ImmutableDictionary.CreateBuilder<string, string>();
 		properties.Add(Constants.PropertyServiceType, serviceType);
 
-		var methodName = RegisterApiHelper.GetActionMethodName(actionArgument);
+		var methodName = RegisterStepHelper.GetActionMethodName(actionArgument);
 		if (methodName != null)
 		{
 			properties.Add(Constants.PropertyMethodName, methodName);

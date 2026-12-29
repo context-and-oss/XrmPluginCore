@@ -66,16 +66,7 @@ internal static class RegistrationParser
 		ClassDeclarationSyntax classDeclaration,
 		bool nullableEnabled)
 	{
-		// Get the symbol info to extract type arguments
-		var symbolInfo = semanticModel.GetSymbolInfo(registerStepInvocation);
-
-		// Handle both resolved symbols and candidate symbols (when overload resolution is ambiguous)
-		IMethodSymbol methodSymbol = symbolInfo.Symbol as IMethodSymbol;
-		if (methodSymbol == null && symbolInfo.CandidateSymbols.Length > 0)
-		{
-			methodSymbol = symbolInfo.CandidateSymbols.OfType<IMethodSymbol>().FirstOrDefault();
-		}
-
+		var methodSymbol = ArgumentBinder.ResolveMethod(registerStepInvocation, semanticModel);
 		if (methodSymbol == null)
 		{
 			return null;
@@ -119,10 +110,8 @@ internal static class RegistrationParser
 			metadata.ExecutionStage = ExtractEnumValue(stageExpr);
 		}
 
-		// The handler argument is 'handlerMethodName' on the typed overload and 'action' on the
-		// lambda/action overloads; GetMethodName handles nameof, string literals and lambda bodies.
 		if (boundArguments.TryGetValue(Constants.ParameterHandlerMethodName, out var handlerExpr) ||
-			boundArguments.TryGetValue(Constants.ParameterAction, out handlerExpr))
+			boundArguments.TryGetValue(Constants.ParameterHandlerSelector, out handlerExpr))
 		{
 			metadata.HandlerMethodName = RegisterStepHelper.GetMethodName(handlerExpr);
 		}

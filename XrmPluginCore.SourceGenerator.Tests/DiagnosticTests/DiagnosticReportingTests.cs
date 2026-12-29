@@ -14,6 +14,32 @@ namespace XrmPluginCore.SourceGenerator.Tests.DiagnosticTests;
 public class DiagnosticReportingTests
 {
 	[Fact]
+	public async Task Step_Selector_Should_Reject_Wrong_Image_Type_After_Generation()
+	{
+		var source = TestFixtures.GetCompleteSource(TestFixtures.GetPluginWithPreImage())
+			.Replace("nameof(ITestService.HandleAccountUpdate)", "s => s.HandleAccountUpdate")
+			.Replace("TestPlugin_Account_Update_PostOperationPreImage preImage", "object preImage");
+		var generated = GeneratorTestHelper.RunGenerator(CompilationHelper.CreateCompilation(source)).OutputCompilation;
+		var diagnostics = await generated.WithAnalyzers([new HandlerSignatureMismatchAnalyzer()])
+			.GetAnalyzerDiagnosticsAsync();
+
+		diagnostics.Should().ContainSingle(d => d.Id == "XPC4003" && d.Severity == DiagnosticSeverity.Error);
+	}
+
+	[Theory]
+	[InlineData("s => s.Missing", "XPC4001")]
+	[InlineData("s => { return s.HandleAccountUpdate; }", "XPC4007")]
+	public async Task Should_Reject_Invalid_Step_Selector(string selector, string expectedError)
+	{
+		var source = TestFixtures.GetCompleteSource(TestFixtures.GetPluginWithPreImage())
+			.Replace("nameof(ITestService.HandleAccountUpdate)", selector);
+		var diagnostics = await CompilationHelper.CreateCompilation(source)
+			.WithAnalyzers([new HandlerMethodNotFoundAnalyzer()]).GetAnalyzerDiagnosticsAsync();
+
+		diagnostics.Should().ContainSingle(d => d.Id == expectedError && d.Severity == DiagnosticSeverity.Error);
+	}
+
+	[Fact]
 	public void Should_Not_Report_XPC1000_Success_Diagnostic_On_Successful_Generation()
 	{
 		// Arrange

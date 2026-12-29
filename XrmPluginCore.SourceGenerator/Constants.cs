@@ -25,6 +25,7 @@ internal static class Constants
 	// RegisterStep / RegisterAPI parameter names. Arguments are resolved by parameter name (not ordinal
 	// position) so callers may legally use named arguments in any order.
 	public const string ParameterName = "name";
+	public const string ParameterHandlerSelector = "handlerSelector";
 	public const string ParameterHandlerMethodName = "handlerMethodName";
 	public const string ParameterAction = "action";
 	public const string ParameterEventOperation = "eventOperation";

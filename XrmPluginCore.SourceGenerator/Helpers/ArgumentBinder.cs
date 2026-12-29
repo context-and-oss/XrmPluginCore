@@ -67,10 +67,24 @@ internal static class ArgumentBinder
 		string parameterName)
 		=> Bind(invocation, semanticModel).TryGetValue(parameterName, out var expression) ? expression : null;
 
-	private static IMethodSymbol ResolveMethod(InvocationExpressionSyntax invocation, SemanticModel semanticModel)
+	public static IMethodSymbol ResolveMethod(InvocationExpressionSyntax invocation, SemanticModel semanticModel)
 	{
 		var symbolInfo = semanticModel.GetSymbolInfo(invocation);
-		return symbolInfo.Symbol as IMethodSymbol
-			?? symbolInfo.CandidateSymbols.OfType<IMethodSymbol>().FirstOrDefault();
+		if (symbolInfo.Symbol is IMethodSymbol method)
+		{
+			return method;
+		}
+
+		var candidates = symbolInfo.CandidateSymbols.OfType<IMethodSymbol>();
+		// Before the handler exists, Roslyn cannot infer its delegate type. A bare member
+		// selector cannot be an Action; keep generating DTOs and offering the missing-method fix.
+		if ((RegisterApiHelper.IsRegisterApiCall(invocation, out _) || RegisterStepHelper.IsRegisterStepCall(invocation, out _)) &&
+			invocation.ArgumentList.Arguments.Any(a => a.Expression is LambdaExpressionSyntax { Body: MemberAccessExpressionSyntax }))
+		{
+			return candidates.FirstOrDefault(m => m.Parameters.LastOrDefault()?.Name == Constants.ParameterHandlerSelector)
+				?? candidates.FirstOrDefault();
+		}
+
+		return candidates.FirstOrDefault();
 	}
 }

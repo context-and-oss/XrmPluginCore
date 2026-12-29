@@ -77,8 +77,8 @@ public abstract class Plugin : IPlugin, IPluginDefinition, ICustomApiDefinition
 			var matchingRegistration = GetMatchingRegistration(context);
 			var pluginAction = matchingRegistration?.Action;
 
-			// If action is null but we have a handler method name, try to discover generated action wrapper
-			if (pluginAction == null && matchingRegistration?.HandlerMethodName != null)
+			// If action is null but we have a wrapper type name, try to discover generated action wrapper
+			if (pluginAction == null && matchingRegistration?.WrapperTypeName != null)
 			{
 				pluginAction = DiscoverGeneratedAction(matchingRegistration);
 			}
@@ -86,7 +86,7 @@ public abstract class Plugin : IPlugin, IPluginDefinition, ICustomApiDefinition
 			if (pluginAction == null)
 			{
 				// If we have a handler method but no generated wrapper, provide a clear error
-				if (matchingRegistration?.HandlerMethodName != null)
+				if (matchingRegistration?.WrapperTypeName != null)
 				{
 					throw new InvalidPluginExecutionException(
 						OperationStatus.Failed,
@@ -97,7 +97,7 @@ public abstract class Plugin : IPlugin, IPluginDefinition, ICustomApiDefinition
 							context.PrimaryEntityName,
 							context.MessageName,
 							ChildClassName,
-							matchingRegistration.HandlerMethodName
+							matchingRegistration.HandlerMethodName ?? matchingRegistration.WrapperTypeName
 						));
 				}
 
@@ -285,6 +285,39 @@ public abstract class Plugin : IPlugin, IPluginDefinition, ICustomApiDefinition
 	}
 
 	/// <summary>
+	/// Select a service method with <c>s => s.Handle</c>. The generated wrapper supplies
+	/// the images declared with WithPreImage and WithPostImage.
+	/// </summary>
+	protected PluginStepConfigBuilder<TEntity> RegisterStep<TEntity, TService>(
+		EventOperation eventOperation,
+		ExecutionStage executionStage,
+		Func<TService, Delegate> handlerSelector)
+		where TEntity : Entity, new()
+		=> RegisterSelectedStep<TEntity, TService>(eventOperation.ToString(), executionStage, handlerSelector);
+
+	/// <summary>
+	/// Select a generated handler for a non-standard message. The selector is never executed.
+	/// </summary>
+	protected PluginStepConfigBuilder<TEntity> RegisterStep<TEntity, TService>(
+		string eventOperation,
+		ExecutionStage executionStage,
+		Func<TService, Delegate> handlerSelector)
+		where TEntity : Entity, new()
+		=> RegisterSelectedStep<TEntity, TService>(eventOperation, executionStage, handlerSelector);
+
+	private PluginStepConfigBuilder<TEntity> RegisterSelectedStep<TEntity, TService>(
+		string eventOperation, ExecutionStage executionStage, Func<TService, Delegate> handlerSelector)
+		where TEntity : Entity, new()
+	{
+		if (handlerSelector == null)
+		{
+			throw new ArgumentNullException(nameof(handlerSelector));
+		}
+
+		return RegisterStep<TEntity, TService>(eventOperation, executionStage, handlerMethodName: null);
+	}
+
+	/// <summary>
 	/// Register a plugin step for the given entity type with a handler method name.
 	/// The source generator will emit an ActionWrapper that calls the specified method.
 	/// Use WithPreImage/WithPostImage to add images - the method signature must match.
@@ -390,6 +423,21 @@ public abstract class Plugin : IPlugin, IPluginDefinition, ICustomApiDefinition
 	}
 
 	/// <summary>
+	/// Register a generated Custom API using a method group, e.g. <c>s => s.Handle</c>.
+	/// The generator reads the selector and emits the call with the declared request and response.
+	/// The selector itself is never executed.
+	/// </summary>
+	protected CustomApiConfigBuilder RegisterAPI<TService>(string name, Func<TService, Delegate> handlerSelector)
+	{
+		if (handlerSelector == null)
+		{
+			throw new ArgumentNullException(nameof(handlerSelector));
+		}
+
+		return RegisterGeneratedApi(name, null);
+	}
+
+	/// <summary>
 	/// <para>
 	/// Register a CustomAPI with a handler method name.<br/>
 	/// The source generator emits type-safe <c>Request</c>/<c>Response</c> classes (named after the API)
@@ -409,16 +457,21 @@ public abstract class Plugin : IPlugin, IPluginDefinition, ICustomApiDefinition
 	/// <exception cref="InvalidOperationException">If called multiple times in the same class</exception>
 	protected CustomApiConfigBuilder RegisterAPI<TService>(string name, string handlerMethodName)
 	{
-		if (string.IsNullOrWhiteSpace(name))
-		{
-			throw new ArgumentException("A Custom API name must be provided.", nameof(name));
-		}
-
 		if (string.IsNullOrWhiteSpace(handlerMethodName))
 		{
 			throw new ArgumentException(
 				"A handler method name must be provided. Use nameof(TService.MethodName) for compile-time safety.",
 				nameof(handlerMethodName));
+		}
+
+		return RegisterGeneratedApi(name, handlerMethodName);
+	}
+
+	private CustomApiConfigBuilder RegisterGeneratedApi(string name, string handlerMethodName)
+	{
+		if (string.IsNullOrWhiteSpace(name))
+		{
+			throw new ArgumentException("A Custom API name must be provided.", nameof(name));
 		}
 
 		if (RegisteredCustomApi != null)
@@ -466,7 +519,7 @@ public abstract class Plugin : IPlugin, IPluginDefinition, ICustomApiDefinition
 			// discovered by naming convention from the (sanitized) API name in the plugin's namespace.
 			string handlerMethodName = null;
 			string wrapperTypeName = null;
-			if (RegisteredCustomApi.Action == null && RegisteredCustomApi.HandlerMethodName != null)
+			if (RegisteredCustomApi.Action == null)
 			{
 				handlerMethodName = RegisteredCustomApi.HandlerMethodName;
 				wrapperTypeName = $"{ChildClassNamespace}.{IdentifierSanitizer.Sanitize(RegisteredCustomApi.ConfigBuilder.Name)}ActionWrapper";

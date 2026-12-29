@@ -16,7 +16,7 @@ namespace XrmPluginCore.SourceGenerator.Analyzers;
 public class CustomApiHandlerMethodNotFoundAnalyzer : DiagnosticAnalyzer
 {
 	public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
-		ImmutableArray.Create(DiagnosticDescriptors.CustomApiHandlerMethodNotFound);
+		ImmutableArray.Create(DiagnosticDescriptors.CustomApiHandlerMethodNotFound, DiagnosticDescriptors.InvalidHandlerSelector);
 
 	public override void Initialize(AnalysisContext context)
 	{
@@ -44,6 +44,12 @@ public class CustomApiHandlerMethodNotFoundAnalyzer : DiagnosticAnalyzer
 		var methodName = RegisterApiHelper.GetHandlerMethodName(invocation, context.SemanticModel);
 		if (methodName == null)
 		{
+			if (ArgumentBinder.GetArgument(invocation, context.SemanticModel, Constants.ParameterHandlerSelector) != null)
+			{
+				context.ReportDiagnostic(Diagnostic.Create(
+					DiagnosticDescriptors.InvalidHandlerSelector, handlerArgument.GetLocation()));
+			}
+
 			return;
 		}
 

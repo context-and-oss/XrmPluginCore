@@ -20,10 +20,54 @@ public class CustomApiHandlerDiagnosticsTests : CodeFixTestBase
 		                .AddResponseProperty("StatusCode", CustomApiParameterType.Integer);
 		""";
 
-	[Fact]
-	public async Task Should_Report_XPC4004_When_Handler_Method_Missing()
+	[Theory]
+	[InlineData("public SomeApiResponse Handle(object request) => new SomeApiResponse(0);")]
+	[InlineData("public CallbackService Handle(SomeApiRequest request) => this; public int StatusCode => 0;")]
+	public async Task Selector_Should_Fail_Build_For_Wrong_Request_Or_Response_After_Generation(string handler)
 	{
-		var source = WrapPlugin(RegistrationWithParams, serviceBody: "// no methods");
+		// Both signatures would compile in the wrapper: object accepts any request and the
+		// unrelated response exposes StatusCode. Require the actual generated types instead.
+		var registration = RegistrationWithParams.Replace("nameof(CallbackService.Handle)", "s => s.Handle");
+		var compilation = CompilationHelper.CreateCompilation(WrapPlugin(registration, handler));
+		var generated = GeneratorTestHelper.RunCustomApiGenerator(compilation).OutputCompilation;
+		var diagnostics = await generated.WithAnalyzers([new CustomApiHandlerSignatureMismatchAnalyzer()])
+			.GetAnalyzerDiagnosticsAsync();
+
+		var error = diagnostics.Should().ContainSingle(d => d.Id == "XPC4006").Subject;
+		error.Severity.Should().Be(DiagnosticSeverity.Error);
+		error.GetMessage().Should().Contain("SomeApiResponse Handle(SomeApiRequest request)");
+	}
+
+	[Fact]
+	public async Task Selector_Should_Validate_Signature_Without_Suggesting_Action_Conversion()
+	{
+		var registration = RegistrationWithParams.Replace("nameof(CallbackService.Handle)", "s => s.Handle");
+		var source = WrapPlugin(registration, "public void Handle() { }") + GeneratedTypes;
+
+		(await GetDiagnosticsAsync(source, new CustomApiHandlerSignatureMismatchAnalyzer()))
+			.Should().ContainSingle(d => d.Id == "XPC4006");
+		(await GetDiagnosticsAsync(source, new PreferTypedCustomApiHandlerAnalyzer())).Should().BeEmpty();
+	}
+
+	[Theory]
+	[InlineData("s => s.Other.Handle")]
+	[InlineData("s => { return s.Handle; }")]
+	public async Task Should_Reject_Indirect_Selectors(string selector)
+	{
+		var registration = RegistrationWithParams.Replace("nameof(CallbackService.Handle)", selector);
+		var source = WrapPlugin(registration, "public CallbackService Other => this; public void Handle() { }");
+
+		var diagnostics = await GetDiagnosticsAsync(source, new CustomApiHandlerMethodNotFoundAnalyzer());
+		diagnostics.Should().ContainSingle(d => d.Id == "XPC4007");
+	}
+
+	[Theory]
+	[InlineData("nameof(CallbackService.Handle)")]
+	[InlineData("s => s.Handle")]
+	public async Task Should_Report_XPC4004_When_Handler_Method_Missing(string handler)
+	{
+		var registration = RegistrationWithParams.Replace("nameof(CallbackService.Handle)", handler);
+		var source = WrapPlugin(registration, serviceBody: "// no methods");
 
 		var diagnostics = await GetDiagnosticsAsync(source, new CustomApiHandlerMethodNotFoundAnalyzer());
 

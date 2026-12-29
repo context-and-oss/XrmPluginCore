@@ -9,6 +9,26 @@ namespace XrmPluginCore.SourceGenerator.Tests.GenerationTests;
 /// </summary>
 public class CustomApiClassGenerationTests
 {
+	[Theory]
+	[InlineData(true, true)]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	[InlineData(false, false)]
+	public void Method_Selector_Should_Generate_Same_Wrapper_As_Nameof(bool request, bool response)
+	{
+		var source = TestFixtures.GetCustomApiPlugin(request, response);
+		var selector = source.Replace("nameof(CallbackService.Handle)", "s => s.Handle");
+		var reordered = source.Replace("nameof(SomeApi), nameof(CallbackService.Handle)",
+			"handlerSelector: (service) => service.Handle, name: nameof(SomeApi)");
+
+		static string Generate(string code) => GeneratorTestHelper.RunCustomApiGenerator(
+			CompilationHelper.CreateCompilation(code)).GeneratedTrees.Single().GetText().ToString();
+
+		var expected = Generate(source);
+		Generate(selector).Should().Be(expected);
+		Generate(reordered).Should().Be(expected);
+	}
+
 	[Fact]
 	public void Should_Generate_Request_Class_With_Properties()
 	{

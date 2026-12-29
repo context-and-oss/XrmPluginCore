@@ -1,7 +1,6 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using System.Collections.Generic;
-using System.Linq;
 
 namespace XrmPluginCore.SourceGenerator.Helpers;
 
@@ -41,15 +40,15 @@ internal static class RegisterApiHelper
 	}
 
 	/// <summary>
-	/// Determines whether the invocation binds to the typed handler-name overload
-	/// <c>RegisterAPI&lt;TService&gt;(string name, string handlerMethodName)</c> (vs the action overloads).
+	/// Determines whether the invocation binds to a generated handler (method name or method selector).
 	/// </summary>
 	public static bool IsTypedHandlerOverload(InvocationExpressionSyntax invocation, SemanticModel semanticModel)
 	{
-		var method = ResolveMethod(invocation, semanticModel);
+		var method = ArgumentBinder.ResolveMethod(invocation, semanticModel);
 		return method != null
 			&& method.Parameters.Length == 2
-			&& method.Parameters[1].Type.SpecialType == SpecialType.System_String;
+			&& (method.Parameters[1].Type.SpecialType == SpecialType.System_String
+				|| method.Parameters[1].Name == Constants.ParameterHandlerSelector);
 	}
 
 	/// <summary>
@@ -59,10 +58,11 @@ internal static class RegisterApiHelper
 	/// </summary>
 	public static bool IsActionOverload(InvocationExpressionSyntax invocation, SemanticModel semanticModel)
 	{
-		var method = ResolveMethod(invocation, semanticModel);
+		var method = ArgumentBinder.ResolveMethod(invocation, semanticModel);
 		return method != null
 			&& method.Parameters.Length == 2
-			&& method.Parameters[1].Type.TypeKind == TypeKind.Delegate;
+			&& method.Parameters[1].Type.TypeKind == TypeKind.Delegate
+			&& method.Parameters[1].Name == Constants.ParameterAction;
 	}
 
 	/// <summary>
@@ -80,56 +80,15 @@ internal static class RegisterApiHelper
 		=> ArgumentBinder.GetArgument(invocation, semanticModel, Constants.ParameterAction);
 
 	/// <summary>
-	/// Extracts the handler method name from an action lambda such as <c>s =&gt; s.Handle()</c> or
-	/// <c>s =&gt; s.Handle</c>, but only when the member is accessed directly on the lambda parameter.
-	/// Returns null for statement blocks, more complex expressions, or calls whose receiver is not the
-	/// lambda parameter (e.g. <c>s =&gt; Other.Handle()</c> or <c>s =&gt; s.Foo.Handle()</c>), so the
-	/// code fix never offers a misleading <c>nameof(TService.X)</c> for a method that isn't on TService.
-	/// </summary>
-	public static string GetActionMethodName(ExpressionSyntax actionArgument)
-	{
-		string parameterName;
-		ExpressionSyntax body;
-		switch (actionArgument)
-		{
-			case SimpleLambdaExpressionSyntax simpleLambda:
-				parameterName = simpleLambda.Parameter.Identifier.Text;
-				body = simpleLambda.Body as ExpressionSyntax;
-				break;
-			case ParenthesizedLambdaExpressionSyntax parenLambda when parenLambda.ParameterList.Parameters.Count == 1:
-				parameterName = parenLambda.ParameterList.Parameters[0].Identifier.Text;
-				body = parenLambda.Body as ExpressionSyntax;
-				break;
-			default:
-				return null;
-		}
-
-		// Unwrap an invocation body (s => s.Handle()) to its member access; a bare member access body
-		// (s => s.Handle, a method group) is used directly.
-		var memberAccess = body switch
-		{
-			InvocationExpressionSyntax invocation => invocation.Expression as MemberAccessExpressionSyntax,
-			MemberAccessExpressionSyntax bareMember => bareMember,
-			_ => null,
-		};
-
-		// Only accept when the receiver is exactly the lambda parameter (s.Handle), not a different
-		// target (Other.Handle) or a nested access (s.Foo.Handle).
-		if (memberAccess?.Expression is IdentifierNameSyntax receiver &&
-			receiver.Identifier.Text == parameterName)
-		{
-			return memberAccess.Name.Identifier.Text;
-		}
-
-		return null;
-	}
-
-	/// <summary>
-	/// Returns the <c>handlerMethodName</c> argument expression, resolved by parameter name. Returns null
+	/// Returns the handler name or selector argument expression, resolved by parameter name. Returns null
 	/// when absent.
 	/// </summary>
 	public static ExpressionSyntax GetHandlerArgument(InvocationExpressionSyntax invocation, SemanticModel semanticModel)
-		=> ArgumentBinder.GetArgument(invocation, semanticModel, Constants.ParameterHandlerMethodName);
+	{
+		var arguments = ArgumentBinder.Bind(invocation, semanticModel);
+		return arguments.TryGetValue(Constants.ParameterHandlerMethodName, out var handler)
+			|| arguments.TryGetValue(Constants.ParameterHandlerSelector, out handler) ? handler : null;
+	}
 
 	/// <summary>
 	/// Resolves the <c>name</c> argument as a compile-time constant string. Returns null when it is not a
@@ -148,12 +107,11 @@ internal static class RegisterApiHelper
 	}
 
 	/// <summary>
-	/// Extracts the handler method name from the <c>handlerMethodName</c> argument (nameof()/string literal).
+	/// Extracts the handler method name from a direct selector, nameof or string literal.
 	/// </summary>
 	public static string GetHandlerMethodName(InvocationExpressionSyntax invocation, SemanticModel semanticModel)
 	{
-		var handlerArgument = GetHandlerArgument(invocation, semanticModel);
-		return handlerArgument == null ? null : RegisterStepHelper.GetMethodName(handlerArgument);
+		return RegisterStepHelper.GetMethodName(GetHandlerArgument(invocation, semanticModel));
 	}
 
 	/// <summary>
@@ -214,12 +172,5 @@ internal static class RegisterApiHelper
 		}
 
 		return (hasRequest, hasResponse);
-	}
-
-	private static IMethodSymbol ResolveMethod(InvocationExpressionSyntax invocation, SemanticModel semanticModel)
-	{
-		var symbolInfo = semanticModel.GetSymbolInfo(invocation);
-		return symbolInfo.Symbol as IMethodSymbol
-			?? symbolInfo.CandidateSymbols.OfType<IMethodSymbol>().FirstOrDefault();
 	}
 }

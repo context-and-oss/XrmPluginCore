@@ -12,8 +12,7 @@ namespace XrmPluginCore.CustomApis
 
 		/// <summary>
 		/// Creates a registration that defers to a source-generated ActionWrapper, discovered by naming
-		/// convention from the (sanitized) API name. Used by the type-safe
-		/// <c>RegisterAPI&lt;TService&gt;(name, handlerMethodName)</c> overload.
+		/// convention from the (sanitized) API name. The optional method name is only for diagnostics.
 		/// </summary>
 		public CustomApiRegistration(CustomApiConfigBuilder customApiConfig, string handlerMethodName)
 		{

@@ -12,7 +12,7 @@ public class TypeSafeCustomApi : Plugin
 {
 	public TypeSafeCustomApi()
 	{
-		RegisterAPI<TypeSafeCustomApiService>(nameof(TypeSafeCustomApi), nameof(TypeSafeCustomApiService.Handle))
+		RegisterAPI<TypeSafeCustomApiService>(nameof(TypeSafeCustomApi), s => s.Handle)
 			.AddRequestParameter("EntityLogicalName", CustomApiParameterType.String)
 			.AddRequestParameter("EntityId", CustomApiParameterType.Guid)
 			.AddRequestParameter("Count", CustomApiParameterType.Integer, isOptional: true)

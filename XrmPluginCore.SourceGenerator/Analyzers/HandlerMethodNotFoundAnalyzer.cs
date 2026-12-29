@@ -15,7 +15,7 @@ namespace XrmPluginCore.SourceGenerator.Analyzers;
 public class HandlerMethodNotFoundAnalyzer : DiagnosticAnalyzer
 {
 	public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
-		ImmutableArray.Create(DiagnosticDescriptors.HandlerMethodNotFound);
+		ImmutableArray.Create(DiagnosticDescriptors.HandlerMethodNotFound, DiagnosticDescriptors.InvalidHandlerSelector);
 
 	public override void Initialize(AnalysisContext context)
 	{
@@ -40,19 +40,22 @@ public class HandlerMethodNotFoundAnalyzer : DiagnosticAnalyzer
 			return;
 		}
 
-		// Check if there's a 3rd argument (the handler method)
-		var arguments = invocation.ArgumentList.Arguments;
-		if (arguments.Count < 3)
+		var arguments = ArgumentBinder.Bind(invocation, context.SemanticModel);
+		if (!arguments.TryGetValue(Constants.ParameterHandlerSelector, out var handlerArgument) &&
+			!arguments.TryGetValue(Constants.ParameterHandlerMethodName, out handlerArgument))
 		{
 			return;
 		}
 
-		var handlerArgument = arguments[2].Expression;
-
-		// Get the method name from nameof or string literal
 		var methodName = RegisterStepHelper.GetMethodName(handlerArgument);
 		if (methodName == null)
 		{
+			if (arguments.ContainsKey(Constants.ParameterHandlerSelector))
+			{
+				context.ReportDiagnostic(Diagnostic.Create(
+					DiagnosticDescriptors.InvalidHandlerSelector, handlerArgument.GetLocation()));
+			}
+
 			return;
 		}
 

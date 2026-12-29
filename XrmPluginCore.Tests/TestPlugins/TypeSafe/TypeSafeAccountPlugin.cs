@@ -19,7 +19,7 @@ public class TypeSafeAccountPlugin : Plugin
 	{
 		// Type-safe API: Images are passed directly to the action via source-generated wrapper
 		RegisterStep<Account, TypeSafeAccountService>(EventOperation.Update, ExecutionStage.PreOperation,
-			nameof(TypeSafeAccountService.HandleUpdate))
+			s => s.HandleUpdate)
 			.AddFilteredAttributes(x => x.Name, x => x.AccountNumber)
 			.WithPreImage(x => x.Name, x => x.AccountNumber, x => x.Revenue)
 			.WithPostImage(x => x.Name, x => x.AccountNumber);
